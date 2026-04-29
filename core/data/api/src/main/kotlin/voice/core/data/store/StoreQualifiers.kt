@@ -12,6 +12,18 @@ public annotation class CurrentBookStore
 public annotation class AutoRewindAmountStore
 
 @Qualifier
+public annotation class AdaptiveAutoRewindStore
+
+@Qualifier
+public annotation class AdaptiveAutoRewindMinStore
+
+@Qualifier
+public annotation class AdaptiveAutoRewindMaxStore
+
+@Qualifier
+public annotation class AdaptiveAutoRewindMaxPauseMinutesStore
+
+@Qualifier
 public annotation class SeekTimeStore
 
 @Qualifier

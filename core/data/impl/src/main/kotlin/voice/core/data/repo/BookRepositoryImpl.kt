@@ -3,10 +3,12 @@ package voice.core.data.repo
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import voice.core.data.Book
 import voice.core.data.BookContent
 import voice.core.data.BookId
@@ -23,14 +25,16 @@ public class BookRepositoryImpl(
   private val mutex = Mutex()
 
   private suspend fun warmUp() {
-    if (warmedUp) return
-    mutex.withLock {
-      if (warmedUp) return@withLock
-      val chapters = contentRepo.all()
-        .filter { it.isActive }
-        .flatMap { it.chapters }
-      chapterRepo.warmup(chapters)
-      warmedUp = true
+    withContext(Dispatchers.IO) {
+      if (warmedUp) return@withContext
+      mutex.withLock {
+        if (warmedUp) return@withLock
+        val chapters = contentRepo.all()
+          .filter { it.isActive }
+          .flatMap { it.chapters }
+        chapterRepo.warmup(chapters)
+        warmedUp = true
+      }
     }
   }
 
@@ -63,11 +67,13 @@ public class BookRepositoryImpl(
     id: BookId,
     update: (BookContent) -> BookContent,
   ) {
-    mutex.withLock {
-      val content = contentRepo.get(id) ?: return
-      val updated = update(content)
-      if (updated != content) {
-        contentRepo.put(updated)
+    withContext(Dispatchers.IO) {
+      mutex.withLock {
+        val content = contentRepo.get(id) ?: return@withLock
+        val updated = update(content)
+        if (updated != content) {
+          contentRepo.put(updated)
+        }
       }
     }
   }

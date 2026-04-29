@@ -28,6 +28,10 @@ public data class BookContent(
   val narrator: String?,
   val series: String?,
   val part: String?,
+  @ColumnInfo(defaultValue = "NULL")
+  val pausedAtEpochMs: Long? = null,
+  @ColumnInfo(defaultValue = "NULL")
+  val pausedPositionInChapterMs: Long? = null,
 ) {
 
   @Ignore

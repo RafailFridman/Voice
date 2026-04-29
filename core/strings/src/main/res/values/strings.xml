@@ -41,6 +41,17 @@
     <string name="pref_seek_time">Skip amount</string>
     <string name="pref_theme_dark">Dark Theme</string>
     <string name="pref_auto_rewind_title">Auto rewind</string>
+    <string name="pref_auto_rewind_adaptive_enabled">Adaptive enabled</string>
+    <string name="pref_adaptive_auto_rewind_title">Adaptive auto rewind</string>
+    <string name="pref_adaptive_auto_rewind_summary">Increase rewind based on pause duration</string>
+    <string name="pref_auto_rewind_advanced_title">Advanced auto rewind options</string>
+    <string name="pref_adaptive_min_rewind_title">Minimum rewind</string>
+    <string name="pref_adaptive_max_rewind_title">Maximum rewind</string>
+    <string name="pref_adaptive_max_pause_title">Rewind Ramp Time</string>
+    <string name="pref_adaptive_min_rewind_tooltip">Rewind amount used for short pauses.</string>
+    <string name="pref_adaptive_max_rewind_tooltip">Maximum rewind after long pauses.</string>
+    <string name="pref_adaptive_max_pause_tooltip">Pause time required to reach maximum rewind.</string>
+    <string name="pref_setting_help_title">Show setting info</string>
     <string name="pref_suggest_idea">Suggest an idea</string>
     <string name="pref_use_grid">Use grid layout</string>
     <string name="pref_report_issue">Report a problem</string>

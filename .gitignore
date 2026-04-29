@@ -5,6 +5,7 @@ captures
 audiobook/build
 build
 .gradle/
+.gradle-local/
 *~
 *.log
 local.properties

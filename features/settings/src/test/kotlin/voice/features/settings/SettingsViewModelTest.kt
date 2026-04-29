@@ -13,8 +13,10 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import voice.core.common.AppInfoProvider
@@ -31,6 +33,10 @@ class SettingsViewModelTest {
   private val scope = TestScope()
   private val useDarkThemeStore = MemoryDataStore(false)
   private val autoRewindAmountStore = MemoryDataStore(10)
+  private val adaptiveAutoRewindStore = MemoryDataStore(false)
+  private val adaptiveAutoRewindMinStore = MemoryDataStore(2)
+  private val adaptiveAutoRewindMaxStore = MemoryDataStore(60)
+  private val adaptiveAutoRewindMaxPauseMinutesStore = MemoryDataStore(60)
   private val seekTimeStore = MemoryDataStore(30)
   private val gridModeStore = MemoryDataStore(GridMode.GRID)
   private val sleepTimerPreferenceStore = MemoryDataStore(SleepTimerPreference.Default)
@@ -51,6 +57,10 @@ class SettingsViewModelTest {
   private val viewModel = SettingsViewModel(
     useDarkThemeStore = useDarkThemeStore,
     autoRewindAmountStore = autoRewindAmountStore,
+    adaptiveAutoRewindStore = adaptiveAutoRewindStore,
+    adaptiveAutoRewindMinStore = adaptiveAutoRewindMinStore,
+    adaptiveAutoRewindMaxStore = adaptiveAutoRewindMaxStore,
+    adaptiveAutoRewindMaxPauseMinutesStore = adaptiveAutoRewindMaxPauseMinutesStore,
     seekTimeStore = seekTimeStore,
     navigator = navigator,
     appInfoProvider = appInfoProvider,
@@ -96,6 +106,39 @@ class SettingsViewModelTest {
     verify(exactly = 1) {
       navigator.goTo(Destination.DeveloperSettings)
     }
+  }
+
+  @Test
+  fun `viewState exposes adaptive auto rewind settings`() = scope.runTest {
+    backgroundScope.launchMolecule(RecompositionMode.Immediate) {
+      viewModel.viewState()
+    }.test {
+      val viewState = awaitItem()
+      viewState.adaptiveAutoRewindEnabled shouldBe false
+      viewState.adaptiveAutoRewindMinSeconds shouldBe 2
+      viewState.adaptiveAutoRewindMaxSeconds shouldBe 60
+      viewState.adaptiveAutoRewindMaxPauseMinutes shouldBe 60
+    }
+  }
+
+  @Test
+  fun `setAdaptiveAutoRewind updates store`() = scope.runTest {
+    viewModel.setAdaptiveAutoRewind(true)
+    advanceUntilIdle()
+
+    adaptiveAutoRewindStore.data.first() shouldBe true
+  }
+
+  @Test
+  fun `setAdaptiveAutoRewind numeric settings update stores`() = scope.runTest {
+    viewModel.setAdaptiveAutoRewindMinSeconds(7)
+    viewModel.setAdaptiveAutoRewindMaxSeconds(90)
+    viewModel.setAdaptiveAutoRewindMaxPauseMinutes(120)
+    advanceUntilIdle()
+
+    adaptiveAutoRewindMinStore.data.first() shouldBe 7
+    adaptiveAutoRewindMaxStore.data.first() shouldBe 90
+    adaptiveAutoRewindMaxPauseMinutesStore.data.first() shouldBe 120
   }
 }
 

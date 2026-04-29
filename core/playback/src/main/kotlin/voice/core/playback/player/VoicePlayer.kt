@@ -10,6 +10,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -17,8 +19,13 @@ import voice.core.analytics.api.Analytics
 import voice.core.data.BookContent
 import voice.core.data.BookId
 import voice.core.data.Chapter
+import voice.core.data.ChapterId
 import voice.core.data.repo.BookRepository
 import voice.core.data.repo.ChapterRepo
+import voice.core.data.store.AdaptiveAutoRewindMaxPauseMinutesStore
+import voice.core.data.store.AdaptiveAutoRewindMaxStore
+import voice.core.data.store.AdaptiveAutoRewindMinStore
+import voice.core.data.store.AdaptiveAutoRewindStore
 import voice.core.data.store.AutoRewindAmountStore
 import voice.core.data.store.CurrentBookStore
 import voice.core.data.store.SeekTimeStore
@@ -31,8 +38,10 @@ import voice.core.playback.session.toMediaIdOrNull
 import voice.core.sleeptimer.SleepTimer
 import voice.core.sleeptimer.SleepTimerState
 import java.time.Instant
+import kotlin.math.absoluteValue
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @Inject
@@ -45,6 +54,14 @@ class VoicePlayer(
   private val seekTimeStore: DataStore<Int>,
   @AutoRewindAmountStore
   private val autoRewindAmountStore: DataStore<Int>,
+  @AdaptiveAutoRewindStore
+  private val adaptiveAutoRewindStore: DataStore<Boolean>,
+  @AdaptiveAutoRewindMinStore
+  private val adaptiveAutoRewindMinStore: DataStore<Int>,
+  @AdaptiveAutoRewindMaxStore
+  private val adaptiveAutoRewindMaxStore: DataStore<Int>,
+  @AdaptiveAutoRewindMaxPauseMinutesStore
+  private val adaptiveAutoRewindMaxPauseMinutesStore: DataStore<Int>,
   private val mediaItemProvider: MediaItemProvider,
   private val scope: CoroutineScope,
   private val chapterRepo: ChapterRepo,
@@ -52,6 +69,10 @@ class VoicePlayer(
   private val sleepTimer: SleepTimer,
   private val analytics: Analytics,
 ) : ForwardingPlayer(player) {
+
+  private var pauseInfoBookIdInThisProcess: BookId? = null
+  private var pauseInfoPersistenceJob: Job? = null
+  private var rewindOnResumeJob: Job? = null
 
   fun forceSeekToNext() {
     scope.launch {
@@ -200,23 +221,151 @@ class VoicePlayer(
     analytics.event(if (playWhenReady) "play" else "pause")
 
     if (playWhenReady) {
+      rewindOnResumeJob?.cancel()
+      rewindOnResumeJob = scope.launch {
+        pauseInfoPersistenceJob?.join()
+        applyRewindOnResumeIfNeeded()
+        ensureActive()
+        super@VoicePlayer.setPlayWhenReady(true)
+      }
       updateLastPlayedAt()
     } else {
-      val currentPosition = player.currentPosition.takeUnless { it == C.TIME_UNSET }?.milliseconds ?: ZERO
-      if (currentPosition > ZERO) {
-        val autoRewindAmount = runBlocking { autoRewindAmountStore.data.first().seconds }
-        seekTo(
-          (currentPosition - autoRewindAmount)
-            .coerceAtLeast(ZERO)
-            .inWholeMilliseconds,
-        )
+      rewindOnResumeJob?.cancel()
+      pauseInfoPersistenceJob?.cancel()
+      val pauseSnapshot = pauseSnapshot()
+      pauseInfoPersistenceJob = scope.launch {
+        persistPauseInfoForCurrentBook(pauseSnapshot)
       }
+      super.setPlayWhenReady(false)
     }
-    super.setPlayWhenReady(playWhenReady)
   }
 
   override fun pause() {
     playWhenReady = false
+  }
+
+  private suspend fun applyRewindOnResumeIfNeeded() {
+    val bookId = currentBookStoreId.data.first() ?: return
+    val bookContent = repo.get(bookId)?.content ?: return
+    val pausedAtEpochMs = bookContent.pausedAtEpochMs
+    val positionOnPauseMs = bookContent.pausedPositionInChapterMs
+
+    if (pausedAtEpochMs == null || positionOnPauseMs == null) {
+      if (pausedAtEpochMs != null || positionOnPauseMs != null) {
+        clearPersistedPauseInfo(bookId)
+      }
+      return
+    }
+
+    val currentPosition = player.currentPosition
+      .takeUnless { it == C.TIME_UNSET || it < 0 }
+      ?.milliseconds
+      ?.coerceAtLeast(ZERO)
+      ?: run {
+        clearPersistedPauseInfo(bookId)
+        return
+      }
+
+    if (currentPosition <= ZERO) {
+      clearPersistedPauseInfo(bookId)
+      return
+    }
+
+    if ((currentPosition.inWholeMilliseconds - positionOnPauseMs).absoluteValue > POSITION_CHANGE_TOLERANCE_MS) {
+      // Position changed while paused (for example sleep timer rewind or manual seek). Avoid
+      // applying another rewind on resume.
+      clearPersistedPauseInfo(bookId)
+      return
+    }
+
+    val autoRewindAmount = if (adaptiveAutoRewindStore.data.first()) {
+      val pauseDuration = (Instant.now().toEpochMilli() - pausedAtEpochMs)
+        .coerceAtLeast(0)
+        .milliseconds
+      val settings = AdaptiveAutoRewindSettings(
+        minRewindSeconds = adaptiveAutoRewindMinStore.data.first(),
+        maxRewindSeconds = adaptiveAutoRewindMaxStore.data.first(),
+        maxPauseMinutes = adaptiveAutoRewindMaxPauseMinutesStore.data.first(),
+      )
+      AdaptiveAutoRewind.amountForPauseDuration(
+        pauseDuration = pauseDuration,
+        minRewind = settings.minRewindSeconds.coerceAtLeast(0).seconds,
+        maxRewind = settings.maxRewindSeconds.coerceAtLeast(settings.minRewindSeconds).seconds,
+        maxPause = settings.maxPauseMinutes.coerceAtLeast(1).minutes,
+      )
+    } else {
+      autoRewindAmountStore.data.first().seconds
+    }
+
+    if (autoRewindAmount > ZERO) {
+      seekTo(rewindedPosition(currentPosition, autoRewindAmount))
+    }
+    clearPersistedPauseInfo(bookId)
+  }
+
+  private suspend fun rewindedPosition(
+    currentPosition: kotlin.time.Duration,
+    rewindAmount: kotlin.time.Duration,
+  ): Long {
+    val minimumPosition = currentChapterMarkStartPosition(currentPosition.inWholeMilliseconds)
+    return (currentPosition - rewindAmount)
+      .coerceAtLeast(minimumPosition)
+      .inWholeMilliseconds
+  }
+
+  private suspend fun currentChapterMarkStartPosition(currentPositionMs: Long): kotlin.time.Duration {
+    val currentMediaItem = player.currentMediaItem ?: return ZERO
+    val chapterMarks = currentMediaItem.chapter()?.chapterMarks ?: return ZERO
+    val currentMark = chapterMarks.firstOrNull { currentPositionMs in it.startMs..it.endMs } ?: return ZERO
+    return currentMark.startMs.milliseconds
+  }
+
+  private fun pauseSnapshot(): PauseSnapshot {
+    val chapterMediaId = player.currentMediaItem?.mediaId?.toMediaIdOrNull() as? MediaId.Chapter
+    val pausePositionMs = player.currentPosition.takeUnless { it == C.TIME_UNSET || it < 0 }
+    return PauseSnapshot(
+      bookId = chapterMediaId?.bookId,
+      chapterId = chapterMediaId?.chapterId,
+      pausedPositionMs = pausePositionMs,
+      pausedAtEpochMs = Instant.now().toEpochMilli(),
+    )
+  }
+
+  private suspend fun persistPauseInfoForCurrentBook(snapshot: PauseSnapshot) {
+    val bookId = snapshot.bookId ?: currentBookStoreId.data.first() ?: return
+    val pausePositionMs = snapshot.pausedPositionMs
+    if (pausePositionMs == null) {
+      clearPersistedPauseInfo(bookId)
+      return
+    }
+
+    repo.updateBook(bookId) {
+      it.copy(
+        currentChapter = snapshot.chapterId
+          ?.takeIf { chapterId -> chapterId in it.chapters }
+          ?: it.currentChapter,
+        positionInChapter = pausePositionMs,
+        pausedAtEpochMs = snapshot.pausedAtEpochMs,
+        pausedPositionInChapterMs = pausePositionMs,
+      )
+    }
+    pauseInfoBookIdInThisProcess = bookId
+  }
+
+  private suspend fun clearPersistedPauseInfo(bookId: BookId) {
+    repo.updateBook(bookId) {
+      if (it.pausedAtEpochMs == null && it.pausedPositionInChapterMs == null) {
+        it
+      } else {
+        it.copy(
+          pausedAtEpochMs = null,
+          pausedPositionInChapterMs = null,
+        )
+      }
+    }
+    if (pauseInfoBookIdInThisProcess == bookId) {
+      pauseInfoBookIdInThisProcess = null
+    }
   }
 
   private fun updateLastPlayedAt() {
@@ -368,3 +517,17 @@ class VoicePlayer(
 }
 
 private const val THRESHOLD_FOR_BACK_SEEK_MS = 2000
+private const val POSITION_CHANGE_TOLERANCE_MS = 600
+
+private data class PauseSnapshot(
+  val bookId: BookId?,
+  val chapterId: ChapterId?,
+  val pausedPositionMs: Long?,
+  val pausedAtEpochMs: Long,
+)
+
+private data class AdaptiveAutoRewindSettings(
+  val minRewindSeconds: Int,
+  val maxRewindSeconds: Int,
+  val maxPauseMinutes: Int,
+)

@@ -19,6 +19,10 @@ import voice.core.common.DispatcherProvider
 import voice.core.common.MainScope
 import voice.core.data.GridMode
 import voice.core.data.sleeptimer.SleepTimerPreference
+import voice.core.data.store.AdaptiveAutoRewindMaxPauseMinutesStore
+import voice.core.data.store.AdaptiveAutoRewindMaxStore
+import voice.core.data.store.AdaptiveAutoRewindMinStore
+import voice.core.data.store.AdaptiveAutoRewindStore
 import voice.core.data.store.AnalyticsConsentStore
 import voice.core.data.store.AutoRewindAmountStore
 import voice.core.data.store.DarkThemeStore
@@ -40,6 +44,14 @@ class SettingsViewModel(
   private val useDarkThemeStore: DataStore<Boolean>,
   @AutoRewindAmountStore
   private val autoRewindAmountStore: DataStore<Int>,
+  @AdaptiveAutoRewindStore
+  private val adaptiveAutoRewindStore: DataStore<Boolean>,
+  @AdaptiveAutoRewindMinStore
+  private val adaptiveAutoRewindMinStore: DataStore<Int>,
+  @AdaptiveAutoRewindMaxStore
+  private val adaptiveAutoRewindMaxStore: DataStore<Int>,
+  @AdaptiveAutoRewindMaxPauseMinutesStore
+  private val adaptiveAutoRewindMaxPauseMinutesStore: DataStore<Int>,
   @SeekTimeStore
   private val seekTimeStore: DataStore<Int>,
   private val navigator: Navigator,
@@ -68,6 +80,10 @@ class SettingsViewModel(
   fun viewState(): SettingsViewState {
     val useDarkTheme by remember { useDarkThemeStore.data }.collectAsState(initial = false)
     val autoRewindAmount by remember { autoRewindAmountStore.data }.collectAsState(initial = 0)
+    val adaptiveAutoRewindEnabled by remember { adaptiveAutoRewindStore.data }.collectAsState(initial = false)
+    val adaptiveAutoRewindMinSeconds by remember { adaptiveAutoRewindMinStore.data }.collectAsState(initial = 2)
+    val adaptiveAutoRewindMaxSeconds by remember { adaptiveAutoRewindMaxStore.data }.collectAsState(initial = 60)
+    val adaptiveAutoRewindMaxPauseMinutes by remember { adaptiveAutoRewindMaxPauseMinutesStore.data }.collectAsState(initial = 60)
     val seekTime by remember { seekTimeStore.data }.collectAsState(initial = 0)
     val gridMode by remember { gridModeStore.data }.collectAsState(initial = GridMode.GRID)
     val autoSleepTimer by remember { sleepTimerPreferenceStore.data }.collectAsState(
@@ -83,6 +99,10 @@ class SettingsViewModel(
       showDarkThemePref = DARK_THEME_SETTABLE,
       seekTimeInSeconds = seekTime,
       autoRewindInSeconds = autoRewindAmount,
+      adaptiveAutoRewindEnabled = adaptiveAutoRewindEnabled,
+      adaptiveAutoRewindMinSeconds = adaptiveAutoRewindMinSeconds,
+      adaptiveAutoRewindMaxSeconds = adaptiveAutoRewindMaxSeconds,
+      adaptiveAutoRewindMaxPauseMinutes = adaptiveAutoRewindMaxPauseMinutes,
       dialog = dialog.value,
       appVersion = appInfoProvider.versionName,
       useGrid = when (gridMode) {
@@ -146,6 +166,30 @@ class SettingsViewModel(
 
   override fun onAutoRewindRowClick() {
     dialog.value = SettingsViewState.Dialog.AutoRewindAmount
+  }
+
+  override fun setAdaptiveAutoRewind(enabled: Boolean) {
+    mainScope.launch {
+      adaptiveAutoRewindStore.updateData { enabled }
+    }
+  }
+
+  override fun setAdaptiveAutoRewindMinSeconds(seconds: Int) {
+    mainScope.launch {
+      adaptiveAutoRewindMinStore.updateData { seconds }
+    }
+  }
+
+  override fun setAdaptiveAutoRewindMaxSeconds(seconds: Int) {
+    mainScope.launch {
+      adaptiveAutoRewindMaxStore.updateData { seconds }
+    }
+  }
+
+  override fun setAdaptiveAutoRewindMaxPauseMinutes(minutes: Int) {
+    mainScope.launch {
+      adaptiveAutoRewindMaxPauseMinutesStore.updateData { minutes }
+    }
   }
 
   override fun dismissDialog() {

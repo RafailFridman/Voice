@@ -158,7 +158,10 @@ private fun Settings(
       }
 
       item {
-        AutoRewindRow(viewState.autoRewindInSeconds) {
+        AutoRewindRow(
+          autoRewindInSeconds = viewState.autoRewindInSeconds,
+          adaptiveEnabled = viewState.adaptiveAutoRewindEnabled,
+        ) {
           listener.onAutoRewindRowClick()
         }
       }
@@ -323,7 +326,17 @@ private fun Dialog(
     SettingsViewState.Dialog.AutoRewindAmount -> {
       AutoRewindAmountDialog(
         currentSeconds = viewState.autoRewindInSeconds,
-        onSecondsConfirm = listener::autoRewindAmountChang,
+        adaptiveEnabled = viewState.adaptiveAutoRewindEnabled,
+        adaptiveMinSeconds = viewState.adaptiveAutoRewindMinSeconds,
+        adaptiveMaxSeconds = viewState.adaptiveAutoRewindMaxSeconds,
+        adaptiveMaxPauseMinutes = viewState.adaptiveAutoRewindMaxPauseMinutes,
+        onConfirm = { settings ->
+          listener.autoRewindAmountChang(settings.fixedRewindSeconds)
+          listener.setAdaptiveAutoRewind(settings.adaptiveEnabled)
+          listener.setAdaptiveAutoRewindMinSeconds(settings.minRewindSeconds)
+          listener.setAdaptiveAutoRewindMaxSeconds(settings.maxRewindSeconds)
+          listener.setAdaptiveAutoRewindMaxPauseMinutes(settings.maxPauseMinutes)
+        },
         onDismiss = listener::dismissDialog,
       )
     }

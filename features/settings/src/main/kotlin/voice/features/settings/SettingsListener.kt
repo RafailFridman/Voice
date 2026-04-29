@@ -10,6 +10,10 @@ interface SettingsListener {
   fun onSeekAmountRowClick()
   fun autoRewindAmountChang(seconds: Int)
   fun onAutoRewindRowClick()
+  fun setAdaptiveAutoRewind(enabled: Boolean)
+  fun setAdaptiveAutoRewindMinSeconds(seconds: Int)
+  fun setAdaptiveAutoRewindMaxSeconds(seconds: Int)
+  fun setAdaptiveAutoRewindMaxPauseMinutes(minutes: Int)
   fun dismissDialog()
   fun getSupport()
   fun suggestIdea()
@@ -34,6 +38,10 @@ interface SettingsListener {
       override fun onSeekAmountRowClick() {}
       override fun autoRewindAmountChang(seconds: Int) {}
       override fun onAutoRewindRowClick() {}
+      override fun setAdaptiveAutoRewind(enabled: Boolean) {}
+      override fun setAdaptiveAutoRewindMinSeconds(seconds: Int) {}
+      override fun setAdaptiveAutoRewindMaxSeconds(seconds: Int) {}
+      override fun setAdaptiveAutoRewindMaxPauseMinutes(minutes: Int) {}
       override fun dismissDialog() {}
       override fun getSupport() {}
       override fun suggestIdea() {}

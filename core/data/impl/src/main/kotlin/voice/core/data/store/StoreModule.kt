@@ -62,6 +62,46 @@ public interface StoreModule {
 
   @Provides
   @SingleIn(AppScope::class)
+  @AdaptiveAutoRewindStore
+  private fun adaptiveAutoRewind(factory: VoiceDataStoreFactory): DataStore<Boolean> {
+    return factory.boolean(
+      fileName = "adaptiveAutoRewind",
+      defaultValue = false,
+    )
+  }
+
+  @Provides
+  @SingleIn(AppScope::class)
+  @AdaptiveAutoRewindMinStore
+  private fun adaptiveAutoRewindMin(factory: VoiceDataStoreFactory): DataStore<Int> {
+    return factory.int(
+      fileName = "adaptiveAutoRewindMin",
+      defaultValue = 2,
+    )
+  }
+
+  @Provides
+  @SingleIn(AppScope::class)
+  @AdaptiveAutoRewindMaxStore
+  private fun adaptiveAutoRewindMax(factory: VoiceDataStoreFactory): DataStore<Int> {
+    return factory.int(
+      fileName = "adaptiveAutoRewindMax",
+      defaultValue = 60,
+    )
+  }
+
+  @Provides
+  @SingleIn(AppScope::class)
+  @AdaptiveAutoRewindMaxPauseMinutesStore
+  private fun adaptiveAutoRewindMaxPauseMinutes(factory: VoiceDataStoreFactory): DataStore<Int> {
+    return factory.int(
+      fileName = "adaptiveAutoRewindMaxPauseMinutes",
+      defaultValue = 60,
+    )
+  }
+
+  @Provides
+  @SingleIn(AppScope::class)
   @FadeOutStore
   private fun fadeOut(factory: VoiceDataStoreFactory): DataStore<Duration> {
     return factory.create(
